@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { averageKwh, compareCosts, fixOldEntries, mergeScenarios, pricePerKwh, readLocalScenarios, readNumber } from '../lib/energy.ts'
-import { COMMON_APPLIANCES } from '../lib/constants.ts'
+import { readFileSync } from 'node:fs'
+import { averageKwh, compareCosts, fixOldEntries, mergeScenarios, priceKey, pricePerKwh, readLocalScenarios, readNumber, scenariosKey } from '../lib/energy.ts'
+import { COMMON_APPLIANCES, ENERGY_SAVING_TIPS, SEASONAL_RECOMMENDATIONS } from '../lib/constants.ts'
 import { calculateMonthlyKwh } from '../lib/calculations.ts'
 
 test('un refrigerador consume lo que dice su ficha, con las horas que propone el formulario', () => {
@@ -58,4 +59,33 @@ test('lo guardado con la potencia antigua se corrige y lo editado a mano se resp
   assert.deepEqual(fixOldEntries([entry], COMMON_APPLIANCES)[0], { ...entry, watts: 56, hoursPerDay: 24 })
   const edited = { ...entry, watts: 200 }
   assert.deepEqual(fixOldEntries([edited], COMMON_APPLIANCES)[0], edited)
+})
+
+test('el historial y el precio de la boleta son de cada RUT, escrito como sea', () => {
+  assert.equal(scenariosKey('11.111.111-k'), scenariosKey('11111111K'))
+  assert.notEqual(scenariosKey('11111111-1'), scenariosKey('22222222-2'))
+  assert.notEqual(priceKey('11111111-1', 'RM'), priceKey('22222222-2', 'RM'))
+  assert.notEqual(priceKey('11111111-1', 'RM'), priceKey('11111111-1', 'IX'))
+})
+
+test('ningún consejo de ahorro pone en peligro a quien lo sigue', () => {
+  const page = readFileSync(new URL('../app/dashboard/page.tsx', import.meta.url), 'utf8')
+  const tips = [
+    ...ENERGY_SAVING_TIPS.flatMap((s) => s.tips),
+    ...Object.values(SEASONAL_RECOMMENDATIONS).flatMap((r) => [...r.verano, ...r.invierno, ...r.tips]),
+    ...[...page.matchAll(/(?:tip|desc): '([^']+)'/g)].map((m) => m[1]!),
+  ]
+  const rules: [RegExp, RegExp][] = [
+    [/sell[eo]s?\b|hermeticidad|mejore ventanas/i, /celosías.*rejillas/], // el aire que evita el monóxido
+    [/ventila tu hogar/i, /todo el tiempo que esté encendida/],
+    [/temporizador|desconect[ae] (lo que|artefactos)/i, /equipos médicos/],
+    [/regleta/i, /nunca para estufas/],
+    [/potencia mínima|posición mínima/i, /4 °C/],
+    [/comida caliente|alimentos calientes/i, /dos horas/],
+  ]
+  for (const [topic, limit] of rules) {
+    const found = tips.filter((t) => topic.test(t))
+    assert.ok(found.length > 0, `ningún consejo trata de ${topic}`)
+    for (const tip of found) assert.match(tip, limit)
+  }
 })

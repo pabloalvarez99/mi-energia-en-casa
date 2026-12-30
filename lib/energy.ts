@@ -38,6 +38,11 @@ export function fixOldEntries(entries: ApplianceEntry[], catalog: ApplianceDefin
   })
 }
 
+/** Dónde guarda el navegador lo de cada persona. El precio, además, cambia con la región. */
+const same = (rut: string) => rut.replace(/[^0-9kK]/g, '').toUpperCase()
+export const scenariosKey = (rut: string) => `mec_scenarios:${same(rut)}`
+export const priceKey = (rut: string, region: string) => `mec_price:${same(rut)}:${region}`
+
 const isScenario = (s: any): s is ScenarioDoc =>
   !!s && typeof s.name === 'string' && typeof s.createdAt === 'string' && Array.isArray(s.entries) && typeof s.totals?.kwh === 'number'
 

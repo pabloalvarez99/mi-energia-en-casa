@@ -211,7 +211,7 @@ export default function HomePage() {
                 </p>
                 <p className="flex items-start gap-2">
                   <span className="text-success">•</span>
-                  Sus aparatos quedan en este navegador; si el sitio tiene base de datos, también se guardan ahí con su RUT
+                  Sus aparatos quedan en este navegador, a la vista de quien lo use después; si el sitio tiene base de datos, también se guardan ahí con su RUT
                 </p>
               </div>
             </div>

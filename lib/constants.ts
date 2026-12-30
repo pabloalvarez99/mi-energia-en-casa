@@ -130,14 +130,14 @@ export const COMMON_APPLIANCES: ApplianceDefinition[] = [
   { name: 'Impresora Láser', watts: 500 }, // Durante impresión
 ]
 
-// Consejos de eficiencia energética específicos para Chile (fuente: Ministerio de Energía)
+// Consejos de eficiencia energética específicos para Chile (la mayoría, del Ministerio de Energía; aire, sobrecarga y equipos médicos: SEC; alimentos: MINSAL)
 export const ENERGY_SAVING_TIPS = [
   {
     category: 'Vivienda',
     tips: [
-      'Instala sellos de puertas y ventanas para conservar la temperatura',
+      'Instala sellos en las rendijas de puertas y ventanas solo si adentro no hay estufa, calefón ni cocina a gas, parafina o leña. Nunca tapes celosías ni rejillas: ese aire evita una intoxicación por monóxido',
       'Aprovecha la luz del sol para iluminar y calefaccionar tu vivienda',
-      'Ventila tu hogar abriendo las ventanas al menos 10 minutos al día',
+      'Ventila tu hogar abriendo las ventanas al menos 10 minutos al día. Mientras uses una estufa a gas o parafina eso no basta: deja entrar aire todo el tiempo que esté encendida',
       'Si usas leña, prefiere siempre leña seca o pellet sobre leña húmeda',
       'Mantén la calefacción entre 19°-21°C en invierno, 24°C en verano',
     ]
@@ -174,9 +174,9 @@ export const ENERGY_SAVING_TIPS = [
     category: 'Electrodomésticos',
     tips: [
       'Prefiere productos con etiqueta A, A+ o superior',
-      'Desconecta artefactos que no uses - evita "consumo vampiro"',
-      'Usa el refrigerador a potencia mínima, no al máximo',
-      'No introduzcas alimentos calientes al refrigerador',
+      'Desconecta artefactos que no uses, menos los equipos médicos - evita "consumo vampiro"',
+      'Regula el refrigerador a 4 °C: en la posición mínima la comida puede quedar a más de 5 °C y descomponerse',
+      'Deja entibiar la comida caliente antes de guardarla, pero nunca más de dos horas fuera del refrigerador',
       'Usa lavadora y lavavajillas solo con carga completa',
       'No es necesario lavar con agua caliente',
     ]
@@ -372,7 +372,7 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'V': {
     verano: ['Ventilación marina nocturna', 'Sombreamiento', 'Refrigeración eficiente'],
-    invierno: ['Calefacción central', 'Captación solar', 'Hermeticidad'],
+    invierno: ['Calefacción central', 'Captación solar', 'Aislación sin tapar las entradas de aire'],
     tips: ['Sistemas solares térmicos', 'Calefacción a gas eficiente', 'Mejoramiento térmico']
   },
   'RM': {
@@ -387,7 +387,7 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'VII': {
     verano: ['Ventilación natural', 'Refrigeración industrial', 'Sombreamiento'],
-    invierno: ['Calefacción a biomasa limpia', 'Aislación térmica', 'Hermeticidad'],
+    invierno: ['Calefacción a biomasa limpia', 'Aislación térmica', 'Aislación sin tapar las entradas de aire'],
     tips: ['Calentadores solares', 'Estufas eficientes', 'Aislación de viviendas sociales']
   },
   'XVI': {
@@ -402,8 +402,8 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'IX': {
     verano: ['Ventilación anti-humedad', 'Deshumidificación', 'Aprovechamiento solar limitado'],
-    invierno: ['CALEFACCIÓN LIMPIA CRÍTICA', 'Leña certificada seca', 'Aislación térmica urgente'],
-    tips: ['RECAMBIO OBLIGATORIO estufas', 'Subsidios de aislación', 'Calefacción eléctrica nocturna']
+    invierno: ['CALEFACCIÓN LIMPIA CRÍTICA', 'Leña seca, solo los días en que se permite encenderla', 'Aislación térmica urgente'],
+    tips: ['Programa de recambio de estufas', 'Subsidios de aislación', 'Calefacción eléctrica nocturna']
   },
   'XIV': {
     verano: ['Ventilación constante', 'Deshumidificación', 'Aprovechamiento solar ocasional'],
@@ -422,7 +422,7 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'XII': {
     verano: ['Protección eólica', 'Calefacción básica', 'Sistemas eólicos'],
-    invierno: ['Calefacción anti-viento extremo', 'Combustibles de calidad', 'Hermeticidad total'],
+    invierno: ['Calefacción anti-viento extremo', 'Combustibles de calidad', 'Aislación sin tapar las entradas de aire'],
     tips: ['Aprovechamiento eólico', 'Aislación contra viento', 'Sistemas de calefacción robustos']
   }
 } as const

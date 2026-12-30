@@ -10,12 +10,10 @@ import { getFirebase, maybeSaveScenario, listScenariosByRut, deleteScenarioById,
 import ConsumptionChart from '@/components/ConsumptionChart'
 import SavingsCalculator from '@/components/SavingsCalculator'
 import NumberField from '@/components/NumberField'
-import { compareCosts, fixOldEntries, isLocal, mergeScenarios, pricePerKwh, readLocalScenarios } from '@/lib/energy'
+import { compareCosts, fixOldEntries, isLocal, mergeScenarios, priceKey, pricePerKwh, readLocalScenarios, scenariosKey } from '@/lib/energy'
 
-const SCENARIOS = 'mec_scenarios'
-const PRICE = 'mec_price'
 const VERSION = 2
-const localScenarios = () => readLocalScenarios(localStorage.getItem(SCENARIOS))
+const localScenarios = (rut: string) => readLocalScenarios(localStorage.getItem(scenariosKey(rut)))
 
 export default function DashboardPage() {
   const router = useRouter()
@@ -58,9 +56,6 @@ export default function DashboardPage() {
       return
     }
     
-    setOwnPrice(localStorage.getItem(PRICE) ?? '')
-    setHistory(localScenarios())
-
     const savedEntries = localStorage.getItem('mec_entries')
     if (savedEntries) {
       try {
@@ -77,6 +72,13 @@ export default function DashboardPage() {
     localStorage.setItem('mec_entries_version', String(VERSION))
   }, [router])
 
+  // El precio y el historial son de quien entró: otra persona en el mismo navegador no los recibe.
+  useEffect(() => {
+    if (!profile) return
+    setOwnPrice(localStorage.getItem(priceKey(profile.rut, profile.region)) ?? '')
+    setHistory(localScenarios(profile.rut))
+  }, [profile])
+
   useEffect(() => {
     localStorage.setItem('mec_entries', JSON.stringify(entries))
   }, [entries])
@@ -88,7 +90,7 @@ export default function DashboardPage() {
       setLoadingHistory(true)
       try {
         const items = await listScenariosByRut(fb, profile.rut, 20)
-        setHistory(mergeScenarios(localScenarios(), items))
+        setHistory(mergeScenarios(localScenarios(profile.rut), items))
         const avg = await maybeGetRegionAverage(fb, profile.region)
         if (avg) setRegionAvg(avg)
       } catch (error) {
@@ -159,6 +161,8 @@ export default function DashboardPage() {
   }
 
   const onSaveScenario = async () => {
+    if (!profile) return
+    const rut = profile.rut
     const name = prompt('Ingrese un nombre para el escenario:')
     if (!name) return
     
@@ -171,20 +175,20 @@ export default function DashboardPage() {
       version: VERSION,
     }
     try {
-      localStorage.setItem(SCENARIOS, JSON.stringify([...localScenarios(), scenario]))
+      localStorage.setItem(scenariosKey(rut), JSON.stringify([...localScenarios(rut), scenario]))
     } catch (e) {
       console.warn('No se pudo guardar en el navegador:', e)
       alert('No se pudo guardar el escenario: el navegador no lo permitió.')
       return
     }
-    setHistory((prev) => mergeScenarios(localScenarios(), prev.filter((s) => !isLocal(s.id!))))
+    setHistory((prev) => mergeScenarios(localScenarios(rut), prev.filter((s) => !isLocal(s.id!))))
 
     setSavingScenario(true)
     try {
       const fb = await getFirebase()
-      if (fb && profile?.rut) {
-        await maybeSaveScenario(fb, profile.rut, scenario)
-        setHistory(mergeScenarios(localScenarios(), await listScenariosByRut(fb, profile.rut, 20)))
+      if (fb) {
+        await maybeSaveScenario(fb, rut, scenario)
+        setHistory(mergeScenarios(localScenarios(rut), await listScenariosByRut(fb, rut, 20)))
       }
       alert('Escenario guardado')
     } catch (e) {
@@ -202,16 +206,18 @@ export default function DashboardPage() {
   }
 
   const deleteScenario = async (item: ScenarioDoc) => {
+    if (!profile) return
+    const rut = profile.rut
     if (!confirm(`¿Está seguro de eliminar el escenario "${item.name}"?`)) return
     try {
       if (!isLocal(item.id!)) {
         const fb = await getFirebase()
-        if (!fb || !profile?.rut) throw new Error('sin conexión con la base de datos')
-        await deleteScenarioById(fb, profile.rut, item.id!)
+        if (!fb) throw new Error('sin conexión con la base de datos')
+        await deleteScenarioById(fb, rut, item.id!)
       }
       // La copia de este navegador también se va; si no, volvería a aparecer.
       const same = (s: ScenarioDoc) => s.createdAt === item.createdAt && s.name === item.name
-      localStorage.setItem(SCENARIOS, JSON.stringify(localScenarios().filter((s) => !same(s))))
+      localStorage.setItem(scenariosKey(rut), JSON.stringify(localScenarios(rut).filter((s) => !same(s))))
       setHistory((prev) => prev.filter((s) => !same(s)))
     } catch (e) {
       console.warn('No se pudo eliminar:', e)
@@ -516,7 +522,7 @@ export default function DashboardPage() {
               value={ownPrice}
               onChange={(e) => {
                 setOwnPrice(e.target.value)
-                localStorage.setItem(PRICE, e.target.value)
+                if (profile) localStorage.setItem(priceKey(profile.rut, profile.region), e.target.value)
               }}
             />
             <p className="text-xs text-white/70 mt-2" role="status">
@@ -876,7 +882,7 @@ export default function DashboardPage() {
                 {[
                   { title: 'Climatización', desc: 'Configure el aire acondicionado en 24 °C en verano' },
                   { title: 'Mantenimiento', desc: 'Limpie los filtros del aire acondicionado cada mes' },
-                  { title: 'Aislamiento', desc: 'Selle puertas y ventanas para no perder calor' },
+                  { title: 'Aislamiento', desc: 'Selle las rendijas de puertas y ventanas solo si adentro no hay estufa, calefón ni cocina a gas, parafina o leña. Nunca tape celosías ni rejillas: ese aire evita una intoxicación por monóxido' },
                   { title: 'Compras', desc: 'Compare los kWh al mes de la etiqueta de cada modelo, no solo la letra' },
                 ].map((tip, index) => (
                   <div key={index} className="p-3 bg-white/5 rounded-lg hover:bg-white/10 transition-colors">
@@ -907,7 +913,7 @@ export default function DashboardPage() {
               },
               {
                 title: 'Modo Standby',
-                tip: 'Desconecte aparatos o use regletas con interruptor',
+                tip: 'Desconecte lo que no use, menos los equipos médicos. Una regleta con interruptor sirve para el televisor o los cargadores, nunca para estufas, hervidores ni hornos: puede incendiarse',
               },
               {
                 title: 'Refrigeración Óptima',
@@ -919,11 +925,11 @@ export default function DashboardPage() {
               },
               {
                 title: 'Programación Horaria',
-                tip: 'Use temporizadores para no dejar aparatos encendidos de más',
+                tip: 'Use temporizadores en luces y aparatos que se puedan apagar sin riesgo. Nunca en equipos médicos ni en el refrigerador',
               },
               {
                 title: 'Aislamiento Térmico',
-                tip: 'Mejore ventanas y puertas para reducir pérdidas',
+                tip: 'Mejore ventanas y puertas para reducir pérdidas, sin tapar celosías, rejillas ni otras entradas de aire',
               }
             ].map((rec, index) => (
               <div key={index} className="card bg-white/3 border-white/5 hover:bg-white/5 transition-colors">
