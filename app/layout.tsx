@@ -2,14 +2,14 @@ import '../styles/globals.css'
 import type { Metadata, Viewport } from 'next'
 
 export const metadata: Metadata = {
-  title: 'Mi Energía en Casa - Sistema Nacional de Eficiencia Energética',
-  description: 'Plataforma oficial para el análisis y optimización del consumo energético residencial en Chile. Herramienta con datos actualizados de tarifas por región.',
+  title: 'Mi Energía en Casa',
+  description: 'Herramienta independiente para el análisis y optimización del consumo energético residencial en Chile. Herramienta con datos actualizados de tarifas por región.',
   keywords: 'energía, consumo eléctrico, Chile, eficiencia energética, ahorro energético, electrodomésticos',
-  authors: [{ name: 'Sistema Nacional de Eficiencia Energética' }],
+  authors: [{ name: 'Pablo Figueroa Álvarez' }],
   robots: 'index, follow',
   openGraph: {
-    title: 'Mi Energía en Casa - Sistema Nacional de Eficiencia Energética',
-    description: 'Optimice el consumo energético de su hogar con datos oficiales de Chile',
+    title: 'Mi Energía en Casa',
+    description: 'Optimice el consumo energético de su hogar con datos de tarifas de Chile',
     type: 'website',
     locale: 'es_CL',
   }
@@ -45,14 +45,14 @@ export default function RootLayout({
                     Mi Energía en Casa
                   </h1>
                   <p className="text-xs lg:text-sm text-white/60">
-                    Sistema Nacional de Eficiencia Energética
+                    Calculadora de consumo eléctrico
                   </p>
                 </div>
               </div>
               
               <div className="hidden sm:flex items-center gap-6 text-sm text-white/70">
                 <div>
-                  República de Chile
+                  Chile
                 </div>
               </div>
             </div>
@@ -69,7 +69,7 @@ export default function RootLayout({
                   Acerca del Sistema
                 </h3>
                 <p className="text-white/70 text-xs leading-relaxed">
-                  Plataforma oficial para el cálculo y optimización del consumo 
+                  Herramienta independiente para el cálculo y optimización del consumo 
                   energético residencial, con datos actualizados de tarifas eléctricas 
                   y factores de emisión por región.
                 </p>
@@ -100,10 +100,10 @@ export default function RootLayout({
             
             <div className="border-t border-white/10 mt-8 pt-6 text-center">
               <p className="text-white/50 text-xs">
-                © {new Date().getFullYear()} Sistema Nacional de Eficiencia Energética - República de Chile
+                © {new Date().getFullYear()} Pablo Figueroa Álvarez
               </p>
               <p className="text-white/40 text-xs mt-1">
-                Todos los derechos reservados
+                Proyecto independiente, sin relación con el Estado. Licencia MIT.
               </p>
             </div>
           </footer>

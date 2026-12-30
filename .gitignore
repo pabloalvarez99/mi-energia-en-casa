@@ -30,3 +30,11 @@ Thumbs.db
 
 # Misc
 *.tsbuildinfo 
+
+*.jks
+*.keystore
+*.apk
+*.class
+bin/
+.metadata/
+.claude/settings.local.json

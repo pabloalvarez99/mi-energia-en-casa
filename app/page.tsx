@@ -56,7 +56,7 @@ export default function HomePage() {
     
     const normalized = normalizeRut(rut)
     if (!validateRut(normalized)) {
-      setError('RUT inválido. Formato esperado: 12.345.678-5')
+      setError('RUT inválido. Formato esperado: 11.111.111-1')
       setLoading(false)
       return
     }
@@ -111,7 +111,7 @@ export default function HomePage() {
                 </label>
                 <input
                   className={`input ${error ? 'border-danger focus:ring-danger' : isFormValid ? 'border-success focus:ring-success' : ''}`}
-                  placeholder="Ej: 12.345.678-5"
+                  placeholder="Ej: 11.111.111-1"
                   value={rut}
                   onChange={handleRutChange}
                   inputMode="text"
@@ -218,10 +218,10 @@ export default function HomePage() {
 
             <div className="card fade-in bg-gradient-to-r from-brand/10 to-success/10 border-brand/30">
               <h3 className="text-lg font-semibold mb-2">
-                Sistema Nacional de Eficiencia Energética
+                Proyecto independiente
               </h3>
               <p className="text-white/80 text-sm">
-                Plataforma oficial para el análisis y optimización del consumo energético residencial 
+                Herramienta para el análisis y optimización del consumo energético residencial 
                 en Chile, con datos específicos por región.
               </p>
             </div>
