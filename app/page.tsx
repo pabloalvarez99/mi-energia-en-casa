@@ -148,7 +148,7 @@ export default function HomePage() {
                   ))}
                 </select>
                 <p className="text-white/50 text-xs">
-                  Seleccione su región para cálculos precisos de costos energéticos
+                  Da una tarifa de referencia; adentro puede poner la de su boleta
                 </p>
               </div>
               
@@ -178,10 +178,10 @@ export default function HomePage() {
               <ul className="space-y-4">
                 {[
                   { icon: '📊', text: 'Cálculo detallado de consumo y costos mensuales' },
-                  { icon: '⚡', text: 'Análisis de eficiencia energética por electrodoméstico' },
+                  { icon: '⚡', text: 'Consumo y costo de cada electrodoméstico' },
                   { icon: '💰', text: 'Estimación de ahorro y retorno de inversión' },
-                  { icon: '📈', text: 'Comparación con promedios regionales' },
-                  { icon: '🌱', text: 'Medición de huella de carbono' },
+                  { icon: '📈', text: 'Comparación entre dos aparatos' },
+                  { icon: '🌱', text: 'Estimación de emisiones de CO₂' },
                   { icon: '📁', text: 'Gestión de múltiples escenarios de consumo' }
                 ].map((feature, index) => (
                   <li key={index} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 hover:bg-white/10 transition-colors">
@@ -199,11 +199,11 @@ export default function HomePage() {
               <div className="space-y-3 text-sm text-white/70">
                 <p className="flex items-start gap-2">
                   <span className="text-success">•</span>
-                  Datos actualizados de tarifas eléctricas 2024
+                  Costos con el valor del kWh de su boleta, o con una referencia antigua
                 </p>
                 <p className="flex items-start gap-2">
                   <span className="text-success">•</span>
-                  Factores de emisión CO₂ por región
+                  Emisiones con el promedio nacional de 2024
                 </p>
                 <p className="flex items-start gap-2">
                   <span className="text-success">•</span>
@@ -211,7 +211,7 @@ export default function HomePage() {
                 </p>
                 <p className="flex items-start gap-2">
                   <span className="text-success">•</span>
-                  Almacenamiento seguro de información
+                  Sus aparatos quedan en este navegador; si el sitio tiene base de datos, también se guardan ahí con su RUT
                 </p>
               </div>
             </div>
@@ -222,7 +222,7 @@ export default function HomePage() {
               </h3>
               <p className="text-white/80 text-sm">
                 Herramienta para el análisis y optimización del consumo energético residencial 
-                en Chile, con datos específicos por región.
+                en Chile.
               </p>
             </div>
           </section>
