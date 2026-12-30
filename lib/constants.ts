@@ -19,39 +19,41 @@ export const REGIONS = {
   'XII': { name: 'Magallanes' },
 } as const
 
-// Tarifas eléctricas basadas en datos reales de distribuidoras chilenas 2024-2025
+// Valores de referencia antiguos, sin fuente comprobada y más bajos que los de 2026.
+// El valor correcto está en la boleta de cada hogar.
 export const ELECTRICITY_RATES = {
-  'XV': 155, // CLP/kWh - Eliqsa
-  'I': 158,  // CLP/kWh - Eliqsa
-  'II': 142, // CLP/kWh - Edesur
-  'III': 145, // CLP/kWh - Edesur
-  'IV': 168, // CLP/kWh - Elecda
-  'V': 165,  // CLP/kWh - Chilquinta
-  'RM': 162, // CLP/kWh - Enel/Chilectra
-  'VI': 158, // CLP/kWh - CGE
-  'VII': 160, // CLP/kWh - CGE
-  'XVI': 163, // CLP/kWh - CGE
-  'VIII': 155, // CLP/kWh - CGE
-  'IX': 157, // CLP/kWh - Frontel
-  'XIV': 159, // CLP/kWh - Saesa
-  'X': 161,  // CLP/kWh - Saesa
-  'XI': 175, // CLP/kWh - Edelmag
-  'XII': 172, // CLP/kWh - Edelmag
+  'XV': 155,
+  'I': 158,
+  'II': 142,
+  'III': 145,
+  'IV': 168,
+  'V': 165,
+  'RM': 162,
+  'VI': 158,
+  'VII': 160,
+  'XVI': 163,
+  'VIII': 155,
+  'IX': 157,
+  'XIV': 159,
+  'X': 161,
+  'XI': 175,
+  'XII': 172,
 } as const
 
-// Factor de emisión CO2 sistema eléctrico chileno actualizado 2024
-export const CO2_FACTOR = 0.31 // kg CO2/kWh (SEN Chile)
+// Promedio de 2024 del Sistema Eléctrico Nacional según Cochilco: 0,2017 tCO2eq/MWh.
+// Los sistemas de Aysén y Magallanes son otros y no están en este promedio.
+export const CO2_FACTOR = 0.2017 // kg CO2/kWh
 
-// Electrodomésticos populares en Chile con consumos reales del mercado
+// Electrodomésticos populares en Chile y su potencia aproximada
 export const COMMON_APPLIANCES: ApplianceDefinition[] = [
-  // === REFRIGERACIÓN (Datos reales de mercado chileno) ===
-  { name: 'Refrigerador Samsung RS65R (600L)', watts: 133 }, // 40 kWh/mes = 133W promedio
-  { name: 'Refrigerador Hisense RC-70WS (535L)', watts: 120 }, // 35.91 kWh/mes = 120W promedio
-  { name: 'Refrigerador Midea Bottom Freezer (262L)', watts: 74 }, // 22.26 kWh/mes = 74W promedio
-  { name: 'Refrigerador No Frost Tradicional (300L)', watts: 100 }, // Promedio mercado chileno
-  { name: 'Refrigerador Side by Side (500L+)', watts: 140 }, // Promedio modelos grandes
-  { name: 'Frigobar / Mini refrigerador', watts: 85 },
-  { name: 'Congelador / Freezer', watts: 120 },
+  // === REFRIGERACIÓN: potencia media durante las 24 horas, no la del motor ===
+  { name: 'Refrigerador Samsung RS65R (600L)', watts: 56, hoursPerDay: 24, oldWatts: 133 }, // 40 kWh/mes
+  { name: 'Refrigerador Hisense RC-70WS (535L)', watts: 50, hoursPerDay: 24, oldWatts: 120 }, // 35,91 kWh/mes
+  { name: 'Refrigerador Midea Bottom Freezer (262L)', watts: 31, hoursPerDay: 24, oldWatts: 74 }, // 22,26 kWh/mes
+  { name: 'Refrigerador No Frost Tradicional (300L)', watts: 42, hoursPerDay: 24, oldWatts: 100 },
+  { name: 'Refrigerador Side by Side (500L+)', watts: 58, hoursPerDay: 24, oldWatts: 140 },
+  { name: 'Frigobar / Mini refrigerador', watts: 35, hoursPerDay: 24, oldWatts: 85 },
+  { name: 'Congelador / Freezer', watts: 50, hoursPerDay: 24, oldWatts: 120 },
 
   // === TELEVISORES (Datos mercado chileno) ===
   { name: 'Smart TV LED 43" (Clase A)', watts: 85 }, // Datos Enel Chile
@@ -122,20 +124,20 @@ export const COMMON_APPLIANCES: ApplianceDefinition[] = [
   { name: 'Ventilador de Mesa', watts: 45 },
   { name: 'Deshumidificador', watts: 650 },
   { name: 'Purificador de Aire', watts: 50 },
-  { name: 'Router WiFi', watts: 12 },
+  { name: 'Router WiFi', watts: 12, hoursPerDay: 24 },
   { name: 'Decodificador TV', watts: 15 },
   { name: 'Cargador de Celular', watts: 5 },
   { name: 'Impresora Láser', watts: 500 }, // Durante impresión
 ]
 
-// Consejos de eficiencia energética específicos para Chile (fuente: Ministerio de Energía)
+// Consejos de eficiencia energética específicos para Chile (la mayoría, del Ministerio de Energía; aire, sobrecarga y equipos médicos: SEC; alimentos: MINSAL)
 export const ENERGY_SAVING_TIPS = [
   {
     category: 'Vivienda',
     tips: [
-      'Instala sellos de puertas y ventanas para conservar la temperatura',
+      'Instala sellos en las rendijas de puertas y ventanas solo si adentro no hay estufa, calefón ni cocina a gas, parafina o leña. Nunca tapes celosías ni rejillas: ese aire evita una intoxicación por monóxido',
       'Aprovecha la luz del sol para iluminar y calefaccionar tu vivienda',
-      'Ventila tu hogar abriendo las ventanas al menos 10 minutos al día',
+      'Ventila tu hogar abriendo las ventanas al menos 10 minutos al día. Mientras uses una estufa a gas o parafina eso no basta: deja entrar aire todo el tiempo que esté encendida',
       'Si usas leña, prefiere siempre leña seca o pellet sobre leña húmeda',
       'Mantén la calefacción entre 19°-21°C en invierno, 24°C en verano',
     ]
@@ -172,9 +174,9 @@ export const ENERGY_SAVING_TIPS = [
     category: 'Electrodomésticos',
     tips: [
       'Prefiere productos con etiqueta A, A+ o superior',
-      'Desconecta artefactos que no uses - evita "consumo vampiro"',
-      'Usa el refrigerador a potencia mínima, no al máximo',
-      'No introduzcas alimentos calientes al refrigerador',
+      'Desconecta artefactos que no uses, menos los equipos médicos - evita "consumo vampiro"',
+      'Regula el refrigerador a 4 °C: en la posición mínima la comida puede quedar a más de 5 °C y descomponerse',
+      'Deja entibiar la comida caliente antes de guardarla, pero nunca más de dos horas fuera del refrigerador',
       'Usa lavadora y lavavajillas solo con carga completa',
       'No es necesario lavar con agua caliente',
     ]
@@ -370,7 +372,7 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'V': {
     verano: ['Ventilación marina nocturna', 'Sombreamiento', 'Refrigeración eficiente'],
-    invierno: ['Calefacción central', 'Captación solar', 'Hermeticidad'],
+    invierno: ['Calefacción central', 'Captación solar', 'Aislación sin tapar las entradas de aire'],
     tips: ['Sistemas solares térmicos', 'Calefacción a gas eficiente', 'Mejoramiento térmico']
   },
   'RM': {
@@ -385,7 +387,7 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'VII': {
     verano: ['Ventilación natural', 'Refrigeración industrial', 'Sombreamiento'],
-    invierno: ['Calefacción a biomasa limpia', 'Aislación térmica', 'Hermeticidad'],
+    invierno: ['Calefacción a biomasa limpia', 'Aislación térmica', 'Aislación sin tapar las entradas de aire'],
     tips: ['Calentadores solares', 'Estufas eficientes', 'Aislación de viviendas sociales']
   },
   'XVI': {
@@ -400,8 +402,8 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'IX': {
     verano: ['Ventilación anti-humedad', 'Deshumidificación', 'Aprovechamiento solar limitado'],
-    invierno: ['CALEFACCIÓN LIMPIA CRÍTICA', 'Leña certificada seca', 'Aislación térmica urgente'],
-    tips: ['RECAMBIO OBLIGATORIO estufas', 'Subsidios de aislación', 'Calefacción eléctrica nocturna']
+    invierno: ['CALEFACCIÓN LIMPIA CRÍTICA', 'Leña seca, solo los días en que se permite encenderla', 'Aislación térmica urgente'],
+    tips: ['Programa de recambio de estufas', 'Subsidios de aislación', 'Calefacción eléctrica nocturna']
   },
   'XIV': {
     verano: ['Ventilación constante', 'Deshumidificación', 'Aprovechamiento solar ocasional'],
@@ -420,7 +422,7 @@ export const SEASONAL_RECOMMENDATIONS = {
   },
   'XII': {
     verano: ['Protección eólica', 'Calefacción básica', 'Sistemas eólicos'],
-    invierno: ['Calefacción anti-viento extremo', 'Combustibles de calidad', 'Hermeticidad total'],
+    invierno: ['Calefacción anti-viento extremo', 'Combustibles de calidad', 'Aislación sin tapar las entradas de aire'],
     tips: ['Aprovechamiento eólico', 'Aislación contra viento', 'Sistemas de calefacción robustos']
   }
 } as const
@@ -428,7 +430,7 @@ export const SEASONAL_RECOMMENDATIONS = {
 export const REGIONAL_PROGRAMS = {
   'IX': [
     'Plan de Descontaminación Atmosférica (crítico)',
-    'Programa de Recambio de Calefactores (obligatorio)',
+    'Programa de Recambio de Calefactores',
     'Subsidio Leña Seca Certificada',
     'Programa de Aislación Térmica de Emergencia',
     'Fiscalización de Emisiones Residenciales'
@@ -479,35 +481,30 @@ export const REGIONAL_PROGRAMS = {
 
 export const REGIONAL_CONSUMPTION_PATTERNS = {
   'RM': {
-    averageMonthly: 205, // kWh/mes
     peakSeason: 'invierno',
     mainUses: ['Calefacción (45%)', 'Agua caliente (23%)', 'Electrodomésticos (20%)', 'Iluminación (12%)'],
     challengeMonths: ['Junio', 'Julio', 'Agosto'],
     tipicalHour: '19:00-22:00'
   },
   'IX': {
-    averageMonthly: 180,
     peakSeason: 'invierno',
     mainUses: ['Calefacción a leña (60%)', 'Agua caliente (20%)', 'Electrodomésticos (15%)', 'Iluminación (5%)'],
     challengeMonths: ['Mayo a Septiembre'],
     tipicalHour: '18:00-23:00'
   },
   'II': {
-    averageMonthly: 220,
     peakSeason: 'verano',
     mainUses: ['Refrigeración (40%)', 'Procesos industriales (35%)', 'Electrodomésticos (15%)', 'Iluminación (10%)'],
     challengeMonths: ['Diciembre', 'Enero', 'Febrero'],
     tipicalHour: '14:00-17:00'
   },
   'VIII': {
-    averageMonthly: 190,
     peakSeason: 'invierno',
     mainUses: ['Calefacción (55%)', 'Agua caliente (25%)', 'Electrodomésticos (15%)', 'Iluminación (5%)'],
     challengeMonths: ['Junio a Agosto'],
     tipicalHour: '18:00-22:00'
   },
   'X': {
-    averageMonthly: 170,
     peakSeason: 'invierno',
     mainUses: ['Calefacción (65%)', 'Agua caliente (20%)', 'Electrodomésticos (10%)', 'Iluminación (5%)'],
     challengeMonths: ['Mayo a Septiembre'],

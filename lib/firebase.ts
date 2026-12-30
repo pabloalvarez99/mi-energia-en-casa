@@ -1,5 +1,6 @@
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app'
 import { getFirestore, collection, addDoc, doc, setDoc, getDoc, getDocs, query, where, collectionGroup, deleteDoc, orderBy, limit } from 'firebase/firestore'
+import { averageKwh } from './energy'
 
 export type FirebaseCtx = { app: FirebaseApp }
 
@@ -88,9 +89,7 @@ export async function maybeGetRegionAverage(ctx: FirebaseCtx, region: string): P
       const data = d.data() as any
       if (data?.totals?.kwh) values.push(Number(data.totals.kwh))
     })
-    if (values.length === 0) return { avgKwh: 0, count: 0 }
-    const sum = values.reduce((a, b) => a + b, 0)
-    return { avgKwh: sum / values.length, count: values.length }
+    return averageKwh(values)
   } catch (e) {
     console.warn('No se pudo obtener promedio regional:', e)
     return null

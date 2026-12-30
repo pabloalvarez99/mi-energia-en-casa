@@ -9,6 +9,11 @@ import { formatCurrencyCLP, formatNumber } from '@/lib/format'
 import { getFirebase, maybeSaveScenario, listScenariosByRut, deleteScenarioById, maybeGetRegionAverage } from '@/lib/firebase'
 import ConsumptionChart from '@/components/ConsumptionChart'
 import SavingsCalculator from '@/components/SavingsCalculator'
+import NumberField from '@/components/NumberField'
+import { compareCosts, fixOldEntries, isLocal, mergeScenarios, priceKey, pricePerKwh, readLocalScenarios, scenariosKey } from '@/lib/energy'
+
+const VERSION = 2
+const localScenarios = (rut: string) => readLocalScenarios(localStorage.getItem(scenariosKey(rut)))
 
 export default function DashboardPage() {
   const router = useRouter()
@@ -16,7 +21,7 @@ export default function DashboardPage() {
   const [entries, setEntries] = useState<ApplianceEntry[]>([])
   const [selectedKey, setSelectedKey] = useState<string>('0') // Index del array
   const [potencia, setPotencia] = useState<number>(COMMON_APPLIANCES[0].watts)
-  const [horas, setHoras] = useState<number>(8)
+  const [horas, setHoras] = useState<number>(COMMON_APPLIANCES[0].hoursPerDay ?? 4)
   const [count, setCount] = useState<number>(1)
 
   // Estados para los comparadores
@@ -27,6 +32,7 @@ export default function DashboardPage() {
   const [history, setHistory] = useState<ScenarioDoc[]>([])
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false)
   const [regionAvg, setRegionAvg] = useState<{ avgKwh: number; count: number } | null>(null)
+  const [ownPrice, setOwnPrice] = useState<string>('')
   const [savingScenario, setSavingScenario] = useState<boolean>(false)
   const [showMobileTable, setShowMobileTable] = useState(false)
 
@@ -55,14 +61,23 @@ export default function DashboardPage() {
       try {
         const parsedEntries = JSON.parse(savedEntries)
         if (Array.isArray(parsedEntries)) {
-          setEntries(parsedEntries)
+          const old = localStorage.getItem('mec_entries_version') === null
+          setEntries(old ? fixOldEntries(parsedEntries, COMMON_APPLIANCES) : parsedEntries)
         }
       } catch (error) {
         console.warn('Error parsing saved entries:', error)
         localStorage.removeItem('mec_entries')
       }
     }
+    localStorage.setItem('mec_entries_version', String(VERSION))
   }, [router])
+
+  // El precio y el historial son de quien entró: otra persona en el mismo navegador no los recibe.
+  useEffect(() => {
+    if (!profile) return
+    setOwnPrice(localStorage.getItem(priceKey(profile.rut, profile.region)) ?? '')
+    setHistory(localScenarios(profile.rut))
+  }, [profile])
 
   useEffect(() => {
     localStorage.setItem('mec_entries', JSON.stringify(entries))
@@ -75,9 +90,11 @@ export default function DashboardPage() {
       setLoadingHistory(true)
       try {
         const items = await listScenariosByRut(fb, profile.rut, 20)
-        setHistory(items)
+        setHistory(mergeScenarios(localScenarios(profile.rut), items))
         const avg = await maybeGetRegionAverage(fb, profile.region)
         if (avg) setRegionAvg(avg)
+      } catch (error) {
+        console.warn('No se pudo leer el historial en línea:', error)
       } finally {
         setLoadingHistory(false)
       }
@@ -85,7 +102,8 @@ export default function DashboardPage() {
   }, [profile])
 
   const regionCode = profile?.region ?? 'RM'
-  const costKwh = ELECTRICITY_RATES[regionCode as keyof typeof ELECTRICITY_RATES]
+  const price = pricePerKwh(ownPrice, ELECTRICITY_RATES[regionCode as keyof typeof ELECTRICITY_RATES])
+  const costKwh = price.value
   const cf = CO2_FACTOR
 
   const total = useMemo(() => {
@@ -143,55 +161,67 @@ export default function DashboardPage() {
   }
 
   const onSaveScenario = async () => {
+    if (!profile) return
+    const rut = profile.rut
     const name = prompt('Ingrese un nombre para el escenario:')
     if (!name) return
     
+    const scenario: ScenarioDoc = {
+      name,
+      region: regionCode,
+      entries,
+      totals: total,
+      createdAt: new Date().toISOString(),
+      version: VERSION,
+    }
+    try {
+      localStorage.setItem(scenariosKey(rut), JSON.stringify([...localScenarios(rut), scenario]))
+    } catch (e) {
+      console.warn('No se pudo guardar en el navegador:', e)
+      alert('No se pudo guardar el escenario: el navegador no lo permitió.')
+      return
+    }
+    setHistory((prev) => mergeScenarios(localScenarios(rut), prev.filter((s) => !isLocal(s.id!))))
+
     setSavingScenario(true)
     try {
-      const scenario = {
-        name,
-        region: regionCode,
-        entries,
-        totals: total,
-        createdAt: new Date().toISOString(),
-      }
-      const scenarios = JSON.parse(localStorage.getItem('mec_scenarios') || '[]')
-      if (Array.isArray(scenarios)) {
-        scenarios.push(scenario)
-        localStorage.setItem('mec_scenarios', JSON.stringify(scenarios))
-      } else {
-        localStorage.setItem('mec_scenarios', JSON.stringify([scenario]))
-      }
-
       const fb = await getFirebase()
-      if (fb && profile?.rut) {
-        await maybeSaveScenario(fb, profile.rut, scenario)
-        const updatedHistory = await listScenariosByRut(fb, profile.rut, 20)
-        setHistory(updatedHistory)
+      if (fb) {
+        await maybeSaveScenario(fb, rut, scenario)
+        setHistory(mergeScenarios(localScenarios(rut), await listScenariosByRut(fb, rut, 20)))
       }
-      alert('Escenario guardado exitosamente')
+      alert('Escenario guardado')
     } catch (e) {
       console.warn('No se pudo sincronizar con Firebase:', e)
-      alert('Escenario guardado localmente')
+      alert('Escenario guardado solo en este navegador')
     } finally {
       setSavingScenario(false)
     }
   }
 
-  const loadScenario = (item: any) => {
-    if (!item) return
-    setEntries(item.entries)
+  const loadScenario = (item: ScenarioDoc) => {
+    setEntries(item.version ? item.entries : fixOldEntries(item.entries, COMMON_APPLIANCES))
     window.scrollTo({ top: 0, behavior: 'smooth' })
-    alert(`Escenario "${item.name}" cargado correctamente`)
+    alert(`Escenario "${item.name}" cargado`)
   }
 
-  const deleteScenario = async (id: string, name: string) => {
-    if (!confirm(`¿Está seguro de eliminar el escenario "${name}"?`)) return
-    const fb = await getFirebase()
-    if (fb && profile?.rut) {
-      await deleteScenarioById(fb, profile.rut, id)
-      setHistory(await listScenariosByRut(fb, profile.rut, 20))
-      alert('Escenario eliminado')
+  const deleteScenario = async (item: ScenarioDoc) => {
+    if (!profile) return
+    const rut = profile.rut
+    if (!confirm(`¿Está seguro de eliminar el escenario "${item.name}"?`)) return
+    try {
+      if (!isLocal(item.id!)) {
+        const fb = await getFirebase()
+        if (!fb) throw new Error('sin conexión con la base de datos')
+        await deleteScenarioById(fb, rut, item.id!)
+      }
+      // La copia de este navegador también se va; si no, volvería a aparecer.
+      const same = (s: ScenarioDoc) => s.createdAt === item.createdAt && s.name === item.name
+      localStorage.setItem(scenariosKey(rut), JSON.stringify(localScenarios(rut).filter((s) => !same(s))))
+      setHistory((prev) => prev.filter((s) => !same(s)))
+    } catch (e) {
+      console.warn('No se pudo eliminar:', e)
+      alert('No se pudo eliminar el escenario. Intente de nuevo.')
     }
   }
 
@@ -200,21 +230,9 @@ export default function DashboardPage() {
     return COMMON_APPLIANCES[index]
   }
 
-  const compareMonthlyKwh = (key: string, hours = 4) => {
-    const index = parseInt(key)
-    return calculateMonthlyKwh(COMMON_APPLIANCES[index].watts, hours, 1)
-  }
-
-  const investmentRecoveryMonths = (priceDeltaCLP: number, keyA: string, keyB: string, hours = 4) => {
-    const indexA = parseInt(keyA)
-    const indexB = parseInt(keyB)
-    const kwhA = calculateMonthlyKwh(COMMON_APPLIANCES[indexA].watts, hours, 1)
-    const kwhB = calculateMonthlyKwh(COMMON_APPLIANCES[indexB].watts, hours, 1)
-    const diffKwh = Math.abs(kwhA - kwhB)
-    const diffCost = calculateCostCLP(diffKwh, costKwh)
-    if (diffCost <= 0) return Infinity
-    return priceDeltaCLP / diffCost
-  }
+  const hoursOf = (key: string) => compareDef(key).hoursPerDay ?? compareHours
+  const compareMonthlyKwh = (key: string) => calculateMonthlyKwh(compareDef(key).watts, hoursOf(key), 1)
+  const comparison = compareCosts(compareMonthlyKwh(compareA), compareMonthlyKwh(compareB), costKwh, priceDelta)
 
   const signOut = () => {
     localStorage.removeItem('mec_profile')
@@ -276,7 +294,9 @@ export default function DashboardPage() {
                 onChange={(e) => {
                   const k = e.target.value
                   setSelectedKey(k)
-                  setPotencia(COMMON_APPLIANCES[parseInt(k)].watts)
+                  const def = COMMON_APPLIANCES[parseInt(k)]
+                  setPotencia(def.watts)
+                  setHoras(def.hoursPerDay ?? 4)
                 }}
               >
                 {COMMON_APPLIANCES.map((a, index) => (
@@ -287,54 +307,17 @@ export default function DashboardPage() {
             
             <div>
               <label className="block text-sm font-medium mb-2">Potencia (W)</label>
-              <input 
-                className="input" 
-                type="number" 
-                value={potencia} 
-                onChange={(e) => {
-                  const value = parseFloat(e.target.value)
-                  if (!isNaN(value) && value > 0) {
-                    setPotencia(value)
-                  }
-                }}
-                min="1"
-                max="10000"
-              />
+              <NumberField label="Potencia (W)" value={potencia} min={1} max={10000} onChange={setPotencia} />
             </div>
             
             <div>
               <label className="block text-sm font-medium mb-2">Horas/día</label>
-              <input 
-                className="input" 
-                type="number" 
-                value={horas} 
-                onChange={(e) => {
-                  const value = parseFloat(e.target.value)
-                  if (!isNaN(value) && value >= 0.1 && value <= 24) {
-                    setHoras(value)
-                  }
-                }}
-                min="0.1"
-                max="24"
-                step="0.1"
-              />
+              <NumberField label="Horas al día" value={horas} min={0.1} max={24} onChange={setHoras} />
             </div>
             
             <div>
               <label className="block text-sm font-medium mb-2">Cantidad</label>
-              <input 
-                className="input" 
-                type="number" 
-                value={count} 
-                onChange={(e) => {
-                  const value = parseInt(e.target.value)
-                  if (!isNaN(value) && value >= 1 && value <= 50) {
-                    setCount(value)
-                  }
-                }}
-                min="1"
-                max="50"
-              />
+              <NumberField label="Cantidad" value={count} min={1} max={50} onChange={(v) => setCount(Math.round(v))} />
             </div>
             
             <div className="flex items-end">
@@ -403,43 +386,13 @@ export default function DashboardPage() {
                             </span>
                           </td>
                           <td className="p-3 text-right">
-                            <input 
-                              className="input w-20 text-right text-xs" 
-                              type="number" 
-                              value={e.watts} 
-                              onChange={(ev) => {
-                                const value = parseFloat(ev.target.value)
-                                if (!isNaN(value) && value > 0) {
-                                  updateEntry(e.index, { watts: value })
-                                }
-                              }} 
-                            />
+                            <NumberField className="input w-20 text-right text-xs" label={`Potencia (W): ${e.name}`} value={e.watts} min={1} max={10000} onChange={(v) => updateEntry(e.index, { watts: v })} />
                           </td>
                           <td className="p-3 text-right">
-                            <input 
-                              className="input w-16 text-right text-xs" 
-                              type="number" 
-                              value={e.hoursPerDay} 
-                              onChange={(ev) => {
-                                const value = parseFloat(ev.target.value)
-                                if (!isNaN(value) && value >= 0.1 && value <= 24) {
-                                  updateEntry(e.index, { hoursPerDay: value })
-                                }
-                              }} 
-                            />
+                            <NumberField className="input w-16 text-right text-xs" label={`Horas al día: ${e.name}`} value={e.hoursPerDay} min={0.1} max={24} onChange={(v) => updateEntry(e.index, { hoursPerDay: v })} />
                           </td>
                           <td className="p-3 text-right">
-                            <input 
-                              className="input w-14 text-right text-xs" 
-                              type="number" 
-                              value={e.quantity} 
-                              onChange={(ev) => {
-                                const value = parseInt(ev.target.value)
-                                if (!isNaN(value) && value >= 1) {
-                                  updateEntry(e.index, { quantity: value })
-                                }
-                              }} 
-                            />
+                            <NumberField className="input w-14 text-right text-xs" label={`Cantidad: ${e.name}`} value={e.quantity} min={1} max={50} onChange={(v) => updateEntry(e.index, { quantity: Math.round(v) })} />
                           </td>
                           <td className={`p-3 text-right font-medium ${severityColor(kwh)}`}>
                             {formatNumber(kwh)}
@@ -490,45 +443,15 @@ export default function DashboardPage() {
                       <div className="grid grid-cols-3 gap-3">
                         <div>
                           <label className="block text-xs text-white/60 mb-1">Potencia (W)</label>
-                          <input 
-                            className="input text-xs" 
-                            type="number" 
-                            value={e.watts} 
-                            onChange={(ev) => {
-                              const value = parseFloat(ev.target.value)
-                              if (!isNaN(value) && value > 0) {
-                                updateEntry(e.index, { watts: value })
-                              }
-                            }} 
-                          />
+                          <NumberField className="input text-xs" label={`Potencia (W): ${e.name}`} value={e.watts} min={1} max={10000} onChange={(v) => updateEntry(e.index, { watts: v })} />
                         </div>
                         <div>
                           <label className="block text-xs text-white/60 mb-1">Horas/día</label>
-                          <input 
-                            className="input text-xs" 
-                            type="number" 
-                            value={e.hoursPerDay} 
-                            onChange={(ev) => {
-                              const value = parseFloat(ev.target.value)
-                              if (!isNaN(value) && value >= 0.1 && value <= 24) {
-                                updateEntry(e.index, { hoursPerDay: value })
-                              }
-                            }} 
-                          />
+                          <NumberField className="input text-xs" label={`Horas al día: ${e.name}`} value={e.hoursPerDay} min={0.1} max={24} onChange={(v) => updateEntry(e.index, { hoursPerDay: v })} />
                         </div>
                         <div>
                           <label className="block text-xs text-white/60 mb-1">Cantidad</label>
-                          <input 
-                            className="input text-xs" 
-                            type="number" 
-                            value={e.quantity} 
-                            onChange={(ev) => {
-                              const value = parseInt(ev.target.value)
-                              if (!isNaN(value) && value >= 1) {
-                                updateEntry(e.index, { quantity: value })
-                              }
-                            }} 
-                          />
+                          <NumberField className="input text-xs" label={`Cantidad: ${e.name}`} value={e.quantity} min={1} max={50} onChange={(v) => updateEntry(e.index, { quantity: Math.round(v) })} />
                         </div>
                       </div>
                     </div>
@@ -563,15 +486,6 @@ export default function DashboardPage() {
               <div className="text-center">
                 <div className="text-3xl font-bold text-blue-400 mb-1">{formatNumber(total.kwh)}</div>
                 <div className="text-sm text-white/60 mb-2">kWh/mes</div>
-                <div className="text-xs text-white/40">
-                  Promedio Chile: 180 kWh/mes
-                </div>
-                <div className={`text-xs mt-1 ${total.kwh > 180 ? 'text-red-400' : 'text-green-400'}`}>
-                  {total.kwh > 180 ? 
-                    `+${Math.round(((total.kwh / 180) - 1) * 100)}% sobre promedio` : 
-                    `-${Math.round((1 - (total.kwh / 180)) * 100)}% bajo promedio`
-                  }
-                </div>
               </div>
             </div>
             
@@ -579,16 +493,9 @@ export default function DashboardPage() {
               <div className="text-center">
                 <div className="text-3xl font-bold text-green-400 mb-1">{formatCurrencyCLP(total.cost)}</div>
                 <div className="text-sm text-white/60 mb-2">CLP/mes</div>
-                {profile && (
-                  <>
-                    <div className="text-xs text-white/40">
-                      Tarifa: ${ELECTRICITY_RATES[profile.region as keyof typeof ELECTRICITY_RATES]} CLP/kWh
-                    </div>
-                    <div className="text-xs text-blue-400 mt-1">
-                      Región {profile.region}
-                    </div>
-                  </>
-                )}
+                <div className="text-xs text-white/60">
+                  {formatNumber(costKwh)} CLP/kWh, {price.own ? 'de su boleta' : 'referencia antigua'}
+                </div>
               </div>
             </div>
             
@@ -596,42 +503,43 @@ export default function DashboardPage() {
               <div className="text-center">
                 <div className="text-3xl font-bold text-orange-400 mb-1">{formatNumber(total.co2)}</div>
                 <div className="text-sm text-white/60 mb-2">kg CO₂/mes</div>
-                <div className="text-xs text-white/40">
-                  Factor SEN: 0.31 kg/kWh
-                </div>
-                <div className="text-xs text-green-400 mt-1">
-                  Equivale a {Math.round(total.co2 / 21)} días de respiración
+                <div className="text-xs text-white/60">
+                  {formatNumber(cf, 4)} kg/kWh, promedio 2024 del Sistema Eléctrico Nacional
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Barra de comparación con consumo promedio chileno */}
           <div className="bg-gray-700/50 rounded-lg p-4 mb-4">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm text-white/70">Comparación con promedio nacional</span>
-              <span className="text-sm text-blue-400">{Math.round((total.kwh / 180) * 100)}%</span>
-            </div>
-            <div className="bg-gray-600 rounded-full h-3 overflow-hidden">
-              <div className="flex h-full">
-                <div className="bg-blue-500 h-full transition-all duration-500" style={{ width: `${Math.min((total.kwh / 180) * 100, 100)}%` }}></div>
-                {total.kwh > 180 && (
-                  <div className="bg-red-500 h-full transition-all duration-500" style={{ width: `${Math.min(((total.kwh - 180) / 180) * 100, 100)}%` }}></div>
-                )}
-              </div>
-            </div>
-            <div className="flex justify-between text-xs text-white/40 mt-2">
-              <span>0 kWh</span>
-              <span>180 kWh (promedio)</span>
-              <span>{total.kwh > 360 ? `${Math.round(total.kwh)} kWh` : '360+ kWh'}</span>
-            </div>
+            <label htmlFor="precio-kwh" className="block text-sm font-medium mb-2">
+              Valor del kWh en su boleta (CLP)
+            </label>
+            <input
+              id="precio-kwh"
+              className="input"
+              inputMode="decimal"
+              placeholder="Por ejemplo: 257"
+              value={ownPrice}
+              onChange={(e) => {
+                setOwnPrice(e.target.value)
+                if (profile) localStorage.setItem(priceKey(profile.rut, profile.region), e.target.value)
+              }}
+            />
+            <p className="text-xs text-white/70 mt-2" role="status">
+              {ownPrice.trim() !== '' && !price.own
+                ? 'No se entiende ese valor: escriba solo el número, sin puntos de miles. Se usa la referencia. '
+                : ''}
+              {price.own
+                ? 'Los costos usan el valor de su boleta. No incluyen el cargo fijo.'
+                : `Sin su valor, los costos usan ${costKwh} CLP/kWh, una referencia antigua: en junio de 2026 el promedio nacional era de $257, así que su cuenta puede ser más alta.`}
+            </p>
           </div>
 
           {/* Proyección anual */}
           {profile && CLIMATE_ZONES[profile.region as keyof typeof CLIMATE_ZONES] && (
             <div className="bg-purple-900/20 rounded-lg p-4 border border-purple-500/20">
               <h4 className="text-white font-medium mb-3">Proyección Anual Estimada</h4>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
                 <div>
                   <div className="text-xl font-bold text-purple-400">
                     {formatNumber(total.kwh * 12)}
@@ -649,12 +557,6 @@ export default function DashboardPage() {
                     {formatNumber(total.co2 * 12)}
                   </div>
                   <div className="text-xs text-white/60">kg CO₂/año</div>
-                </div>
-                <div>
-                  <div className="text-xl font-bold text-blue-400">
-                    {Math.round(total.co2 * 12 / 11.5)}
-                  </div>
-                  <div className="text-xs text-white/60">árboles necesarios</div>
                 </div>
               </div>
             </div>
@@ -692,31 +594,6 @@ export default function DashboardPage() {
                 )}
               </div>
               
-              <div className="p-3 bg-white/5 rounded-lg">
-                <div className="text-sm text-white/70 mb-1">Potencial de ahorro</div>
-                <div className="text-lg font-semibold text-success">
-                  {formatCurrencyCLP(total.cost * 0.2)}/mes
-                </div>
-                <div className="text-xs text-white/60">
-                  Implementando medidas de eficiencia energética
-                </div>
-              </div>
-              
-              <div className="p-3 bg-white/5 rounded-lg">
-                <div className="text-sm text-white/70 mb-1">Clasificación de consumo</div>
-                <div className={`text-lg font-semibold ${
-                  total.kwh < 200 ? 'text-success' : 
-                  total.kwh < 400 ? 'text-warning' : 
-                  'text-danger'
-                }`}>
-                  {total.kwh < 200 ? 'Eficiente' : 
-                   total.kwh < 400 ? 'Moderado' : 
-                   'Alto'}
-                </div>
-                <div className="text-xs text-white/60">
-                  Basado en promedio residencial
-                </div>
-              </div>
             </div>
           </div>
         </section>
@@ -725,24 +602,24 @@ export default function DashboardPage() {
         <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="card">
             <h4 className="font-semibold mb-2">
-              Datos Regionales
+              Valores usados
             </h4>
             <div className="text-sm text-white/80">
               <p>Tarifa: {formatCurrencyCLP(costKwh)}/kWh</p>
-              <p>Factor CO₂: {formatNumber(cf)} kg/kWh</p>
+              <p>Factor CO₂: {formatNumber(cf, 4)} kg/kWh</p>
             </div>
           </div>
           
           <div className="card">
             <h4 className="font-semibold mb-2">
-              Promedio Regional
+              Escenarios de su región
             </h4>
             <div className="text-sm text-white/80">
               {regionAvg ? (
                 <>
                   <p>{formatNumber(regionAvg.avgKwh)} kWh/mes</p>
                   <p className="text-xs text-white/60">
-                    Basado en {regionAvg.count} usuarios
+                    Según {regionAvg.count} escenarios guardados con esta aplicación
                   </p>
                 </>
               ) : (
@@ -759,7 +636,7 @@ export default function DashboardPage() {
               {regionAvg && total.kwh > 0 ? (
                 <>
                   <p className={total.kwh > regionAvg.avgKwh ? 'text-warning' : 'text-success'}>
-                    {total.kwh > regionAvg.avgKwh ? 'Sobre' : 'Bajo'} el promedio
+                    {total.kwh > regionAvg.avgKwh ? 'Sobre' : 'Bajo'} esos escenarios
                   </p>
                   <p className="text-xs text-white/60">
                     {Math.abs(((total.kwh - regionAvg.avgKwh) / regionAvg.avgKwh * 100)).toFixed(1)}% diferencia
@@ -775,8 +652,11 @@ export default function DashboardPage() {
         {/* Comparator section */}
         <section className="card">
           <h3 className="text-xl font-semibold mb-4">
-            Comparador de Eficiencia Energética
+            Comparador de consumo
           </h3>
+          <p className="text-sm text-white/70 mb-4">
+            A es lo que tiene hoy; B, lo que compraría. Los aparatos que quedan siempre enchufados, como un refrigerador, se cuentan 24 horas.
+          </p>
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <div>
@@ -807,37 +687,12 @@ export default function DashboardPage() {
             
             <div>
               <label className="block text-sm font-medium mb-2">Horas/día</label>
-              <input 
-                className="input" 
-                type="number" 
-                value={compareHours} 
-                onChange={(e) => {
-                  const value = parseFloat(e.target.value)
-                  if (!isNaN(value) && value >= 0.1 && value <= 24) {
-                    setCompareHours(value)
-                  }
-                }}
-                min="0.1"
-                max="24"
-                step="0.1"
-              />
+              <NumberField label="Horas al día" value={compareHours} min={0.1} max={24} onChange={setCompareHours} />
             </div>
             
             <div>
-              <label className="block text-sm font-medium mb-2">Diferencia precio (CLP)</label>
-              <input 
-                className="input" 
-                type="number" 
-                value={priceDelta} 
-                onChange={(e) => {
-                  const value = parseFloat(e.target.value)
-                  if (!isNaN(value) && value >= 0) {
-                    setPriceDelta(value)
-                  }
-                }}
-                min="0"
-                step="1000"
-              />
+              <label className="block text-sm font-medium mb-2">Cuánto más cuesta B (CLP)</label>
+              <NumberField label="Diferencia de precio (CLP)" value={priceDelta} min={0} max={100000000} onChange={setPriceDelta} />
             </div>
           </div>
           
@@ -849,8 +704,8 @@ export default function DashboardPage() {
               </div>
               <div className="space-y-2 text-sm text-white/80">
                 <p>Potencia: <span className="font-medium">{formatNumber(compareDef(compareA).watts)} W</span></p>
-                <p>Consumo: <span className="font-medium">{formatNumber(compareMonthlyKwh(compareA, compareHours))} kWh/mes</span></p>
-                <p>Costo: <span className="font-medium text-warning">{formatCurrencyCLP(calculateCostCLP(compareMonthlyKwh(compareA, compareHours), costKwh))}/mes</span></p>
+                <p>Consumo: <span className="font-medium">{formatNumber(compareMonthlyKwh(compareA))} kWh/mes</span></p>
+                <p>Costo: <span className="font-medium text-warning">{formatCurrencyCLP(calculateCostCLP(compareMonthlyKwh(compareA), costKwh))}/mes</span></p>
               </div>
             </div>
             
@@ -861,8 +716,8 @@ export default function DashboardPage() {
               </div>
               <div className="space-y-2 text-sm text-white/80">
                 <p>Potencia: <span className="font-medium">{formatNumber(compareDef(compareB).watts)} W</span></p>
-                <p>Consumo: <span className="font-medium">{formatNumber(compareMonthlyKwh(compareB, compareHours))} kWh/mes</span></p>
-                <p>Costo: <span className="font-medium text-success">{formatCurrencyCLP(calculateCostCLP(compareMonthlyKwh(compareB, compareHours), costKwh))}/mes</span></p>
+                <p>Consumo: <span className="font-medium">{formatNumber(compareMonthlyKwh(compareB))} kWh/mes</span></p>
+                <p>Costo: <span className="font-medium text-success">{formatCurrencyCLP(calculateCostCLP(compareMonthlyKwh(compareB), costKwh))}/mes</span></p>
               </div>
             </div>
             
@@ -875,26 +730,16 @@ export default function DashboardPage() {
                   Inversión extra: <span className="font-medium">{formatCurrencyCLP(priceDelta)}</span>
                 </p>
                 <p className="text-white/80">
-                  Ahorro mensual: <span className="font-medium text-success">
-                    {formatCurrencyCLP(calculateCostCLP(compareMonthlyKwh(compareA, compareHours) - compareMonthlyKwh(compareB, compareHours), costKwh))}
+                  {comparison.monthlySaving < 0 ? 'B gasta más al mes: ' : 'B ahorra al mes: '}
+                  <span className={`font-medium ${comparison.monthlySaving < 0 ? 'text-danger' : 'text-success'}`}>
+                    {formatCurrencyCLP(Math.abs(comparison.monthlySaving))}
                   </span>
                 </p>
-                <div className="pt-2 border-t border-white/10">
-                  <p className="font-medium">
-                    Tiempo de recuperación: {
-                      (() => {
-                        const months = investmentRecoveryMonths(priceDelta, compareA, compareB, compareHours)
-                        return Number.isFinite(months) ? (
-                          <span className={months <= 12 ? 'text-success' : months <= 24 ? 'text-warning' : 'text-danger'}>
-                            {formatNumber(months)} meses
-                          </span>
-                        ) : (
-                          <span className="text-white/60">No aplica</span>
-                        )
-                      })()
-                    }
-                  </p>
-                </div>
+                <p className="pt-2 border-t border-white/10 font-medium">
+                  {comparison.months === null
+                    ? 'La inversión no se recupera: B no gasta menos que A.'
+                    : `Tiempo de recuperación: ${formatNumber(comparison.months, 1)} meses`}
+                </p>
               </div>
             </div>
           </div>
@@ -966,7 +811,7 @@ export default function DashboardPage() {
                             </button>
                             <button 
                               className="text-danger hover:underline text-xs" 
-                              onClick={() => deleteScenario(h.id!, h.name)}
+                              onClick={() => deleteScenario(h)}
                               title="Eliminar escenario"
                             >
                               Eliminar
@@ -999,7 +844,7 @@ export default function DashboardPage() {
                         </button>
                         <button 
                           className="text-danger hover:underline text-xs" 
-                          onClick={() => deleteScenario(h.id!, h.name)}
+                          onClick={() => deleteScenario(h)}
                         >
                           Eliminar
                         </button>
@@ -1035,11 +880,10 @@ export default function DashboardPage() {
               <h3 className="text-lg font-semibold mb-4">Tips de Ahorro Rápido</h3>
               <div className="space-y-3">
                 {[
-                  { title: 'Horario Valle', desc: 'Use electrodomésticos de alto consumo en horarios de menor tarifa', saving: '15%' },
-                  { title: 'Temperatura Óptima', desc: 'Configure el aire acondicionado en 24°C en verano', saving: '10%' },
-                  { title: 'Mantenimiento', desc: 'Limpie filtros de aire acondicionado mensualmente', saving: '5%' },
-                  { title: 'Aislamiento', desc: 'Selle puertas y ventanas para evitar fugas térmicas', saving: '20%' },
-                  { title: 'Electrodomésticos', desc: 'Prefiera modelos con certificación A++ o superior', saving: '30%' },
+                  { title: 'Climatización', desc: 'Configure el aire acondicionado en 24 °C en verano' },
+                  { title: 'Mantenimiento', desc: 'Limpie los filtros del aire acondicionado cada mes' },
+                  { title: 'Aislamiento', desc: 'Selle las rendijas de puertas y ventanas solo si adentro no hay estufa, calefón ni cocina a gas, parafina o leña. Nunca tape celosías ni rejillas: ese aire evita una intoxicación por monóxido' },
+                  { title: 'Compras', desc: 'Compare los kWh al mes de la etiqueta de cada modelo, no solo la letra' },
                 ].map((tip, index) => (
                   <div key={index} className="p-3 bg-white/5 rounded-lg hover:bg-white/10 transition-colors">
                     <div className="flex justify-between items-start">
@@ -1047,9 +891,6 @@ export default function DashboardPage() {
                         <h4 className="font-medium text-sm mb-1">{tip.title}</h4>
                         <p className="text-xs text-white/70">{tip.desc}</p>
                       </div>
-                      <span className="text-xs font-medium text-success ml-3">
-                        -{tip.saving}
-                      </span>
                     </div>
                   </div>
                 ))}
@@ -1069,47 +910,32 @@ export default function DashboardPage() {
               {
                 title: 'Iluminación Eficiente',
                 tip: 'Reemplace ampolletas incandescentes por LED',
-                saving: 'Ahorro estimado: hasta 80% en iluminación',
-                color: 'text-success'
               },
               {
                 title: 'Modo Standby',
-                tip: 'Desconecte aparatos o use regletas con interruptor',
-                saving: 'Ahorro estimado: 5-10% del consumo total',
-                color: 'text-warning'
+                tip: 'Desconecte lo que no use, menos los equipos médicos. Una regleta con interruptor sirve para el televisor o los cargadores, nunca para estufas, hervidores ni hornos: puede incendiarse',
               },
               {
                 title: 'Refrigeración Óptima',
                 tip: 'Ajuste termostato: refrigerador 4°C, freezer -18°C',
-                saving: 'Ahorro estimado: hasta 15% en refrigeración',
-                color: 'text-brand'
               },
               {
                 title: 'Uso Eficiente del Agua Caliente',
                 tip: 'Hierva solo el agua necesaria y use hervidor eficiente',
-                saving: 'Ahorro estimado: 30-50% en calentamiento',
-                color: 'text-success'
               },
               {
                 title: 'Programación Horaria',
-                tip: 'Use temporizadores para optimizar horas de uso',
-                saving: 'Ahorro variable según tarifa horaria',
-                color: 'text-warning'
+                tip: 'Use temporizadores en luces y aparatos que se puedan apagar sin riesgo. Nunca en equipos médicos ni en el refrigerador',
               },
               {
                 title: 'Aislamiento Térmico',
-                tip: 'Mejore ventanas y puertas para reducir pérdidas',
-                saving: 'Ahorro estimado: hasta 30% en climatización',
-                color: 'text-brand'
+                tip: 'Mejore ventanas y puertas para reducir pérdidas, sin tapar celosías, rejillas ni otras entradas de aire',
               }
             ].map((rec, index) => (
               <div key={index} className="card bg-white/3 border-white/5 hover:bg-white/5 transition-colors">
                 <div>
                   <h4 className="font-semibold mb-2">{rec.title}</h4>
                   <p className="text-sm text-white/80 mb-3">{rec.tip}</p>
-                  <p className={`text-xs font-medium ${rec.color}`}>
-                    {rec.saving}
-                  </p>
                 </div>
               </div>
             ))}
@@ -1118,7 +944,7 @@ export default function DashboardPage() {
           <div className="mt-6 p-4 rounded-lg bg-gradient-to-r from-success/10 to-brand/10 border border-success/20">
             <h4 className="font-semibold text-success mb-2">Impacto Ambiental</h4>
             <p className="text-sm text-white/90">
-              Cada kWh ahorrado evita aproximadamente <span className="font-medium">{formatNumber(cf)} kg de CO₂</span> en su región. 
+              Cada kWh ahorrado evita aproximadamente <span className="font-medium">{formatNumber(cf, 2)} kg de CO₂</span>, según el promedio de 2024 del Sistema Eléctrico Nacional. 
               Los pequeños cambios contribuyen significativamente a la reducción de emisiones.
             </p>
           </div>
@@ -1168,7 +994,7 @@ export default function DashboardPage() {
           </div>
           
           <p className="text-sm text-white/70 mb-6">
-            Programas gubernamentales activos en Chile para ayudar a los ciudadanos con eficiencia energética y ahorro en el hogar.
+            Programas que existen o han existido. Esta página no sabe si hoy reciben postulaciones: consulte antes de contar con uno.
           </p>
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1208,12 +1034,6 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     
-                    {/* Badge de estado activo */}
-                    <div className="flex justify-end">
-                      <span className="px-2 py-1 bg-green-500/20 text-green-300 text-xs rounded-full border border-green-500/30">
-                        ✓ Programa Activo
-                      </span>
-                    </div>
                   </div>
                 </div>
               )
@@ -1237,110 +1057,14 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Información sobre Etiquetas de Eficiencia */}
         <section className="card">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-green-500 to-blue-500 flex items-center justify-center">
-              <span className="text-white text-sm font-bold">A+</span>
-            </div>
-            <h3 className="text-xl font-semibold">
-              Etiquetas de Eficiencia Energética
-            </h3>
-          </div>
-          
-          <div className="mb-4">
-            <p className="text-sm text-white/70 mb-6">
-              Basado en los electrodomésticos más comunes en Chile. Los productos en <span className="text-green-400 font-medium">verde</span> son altamente eficientes,
-              en <span className="text-yellow-400 font-medium">amarillo</span> eficiencia media, y en <span className="text-red-400 font-medium">rojo</span> menor eficiencia energética.
-            </p>
-            
-            {/* Leyenda de eficiencia */}
-            <div className="flex items-center gap-6 mb-6 p-4 bg-white/5 rounded-lg">
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 bg-green-600 rounded-full"></div>
-                <span className="text-xs text-white/80">Alta Eficiencia (A+/A++)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 bg-yellow-600 rounded-full"></div>
-                <span className="text-xs text-white/80">Eficiencia Media (B/C)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 bg-red-600 rounded-full"></div>
-                <span className="text-xs text-white/80">Menor Eficiencia (D/E/F)</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Grid mejorado de electrodomésticos */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-            {COMMON_APPLIANCES.slice(0, 48).map((app, index) => {
-              const getEfficiencyInfo = (index: number) => {
-                if (index < 5) return { 
-                  color: 'bg-green-600 hover:bg-green-500 border-green-400', 
-                  grade: index < 2 ? 'A++' : 'A+',
-                  icon: '⭐'
-                }
-                if (index < 20) return { 
-                  color: 'bg-yellow-600 hover:bg-yellow-500 border-yellow-400', 
-                  grade: index < 12 ? 'B' : 'C',
-                  icon: '🔶'
-                }
-                return { 
-                  color: 'bg-red-600 hover:bg-red-500 border-red-400', 
-                  grade: index < 35 ? 'D' : 'E',
-                  icon: '⚡'
-                }
-              }
-              
-              const efficiency = getEfficiencyInfo(index)
-              
-              return (
-                <div 
-                  key={index} 
-                  className={`group relative p-3 rounded-lg border transition-all duration-200 cursor-pointer ${efficiency.color}`}
-                  title={`${app.name} - ${app.watts}W - Clase ${efficiency.grade}`}
-                >
-                  <div className="flex flex-col items-center text-center">
-                    <div className="text-lg mb-1">{efficiency.icon}</div>
-                    <div className="text-xs text-white font-medium mb-1 overflow-hidden" style={{
-                      display: '-webkit-box',
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: 'vertical',
-                      textOverflow: 'ellipsis'
-                    }}>
-                      {app.name.length > 20 ? app.name.substring(0, 20) + '...' : app.name}
-                    </div>
-                    <div className="text-xs text-white/80 font-bold">
-                      {efficiency.grade}
-                    </div>
-                    <div className="text-xs text-white/60 mt-1">
-                      {app.watts}W
-                    </div>
-                  </div>
-                  
-                  {/* Tooltip on hover */}
-                  <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-black/90 text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none z-10">
-                    {app.name} - {app.watts}W
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-          
-          {/* Información adicional */}
-          <div className="mt-6 p-4 bg-gradient-to-r from-blue-600/20 to-purple-600/20 rounded-lg border border-blue-500/30">
-            <div className="flex items-start gap-3">
-              <div className="text-2xl">💡</div>
-              <div>
-                <h4 className="text-sm font-semibold text-white mb-2">Consejo de Eficiencia</h4>
-                <p className="text-xs text-white/80 leading-relaxed">
-                  Al elegir electrodomésticos, siempre prefiere los con etiqueta <strong>A+</strong> o superior. 
-                  Aunque cuesten más inicialmente, te ahorrarán dinero en tu cuenta de electricidad durante toda su vida útil.
-                  En Chile, el etiquetado energético está disponible para más de 25 tipos de artefactos.
-                </p>
-              </div>
-            </div>
-          </div>
+          <h3 className="text-xl font-semibold mb-4">
+            Etiquetas de Eficiencia Energética
+          </h3>
+          <p className="text-sm text-white/80 leading-relaxed">
+            Esta aplicación no sabe la clase de eficiencia de los aparatos de la lista. Está en la etiqueta de cada modelo:
+            compare ahí los <strong>kWh al mes</strong> entre aparatos del mismo tamaño.
+          </p>
         </section>
 
         {/* Información Específica por Región */}
@@ -1441,7 +1165,7 @@ export default function DashboardPage() {
             {/* Programas Específicos por Región */}
             {REGIONAL_PROGRAMS[profile.region as keyof typeof REGIONAL_PROGRAMS] && (
               <div className="bg-gradient-to-r from-purple-900/20 to-pink-900/20 rounded-lg p-6 mb-6 border border-purple-500/20">
-                <h3 className="text-lg font-semibold text-white mb-4">Programas Disponibles en tu Región</h3>
+                <h3 className="text-lg font-semibold text-white mb-4">Programas por consultar en tu Región</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {REGIONAL_PROGRAMS[profile.region as keyof typeof REGIONAL_PROGRAMS].map((program, index) => (
                     <div key={index} className="bg-white/5 rounded-lg p-4 border border-white/10 hover:bg-white/10 transition-colors">
@@ -1461,7 +1185,7 @@ export default function DashboardPage() {
                     <svg className="w-4 h-4 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
-                    Para más información sobre estos programas, contacta al Ministerio de Energía o la Agencia de Sostenibilidad Energética.
+                    No sabemos si están abiertos: consulta con el Ministerio de Energía o la Agencia de Sostenibilidad Energética.
                   </p>
                 </div>
               </div>
@@ -1471,14 +1195,7 @@ export default function DashboardPage() {
             {REGIONAL_CONSUMPTION_PATTERNS[profile.region as keyof typeof REGIONAL_CONSUMPTION_PATTERNS] && (
               <div className="bg-gradient-to-r from-teal-900/20 to-cyan-900/20 rounded-lg p-6 border border-teal-500/20">
                 <h3 className="text-lg font-semibold text-white mb-4">Patrones de Consumo en tu Región</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-white/5 rounded-lg p-4">
-                    <h4 className="text-sm font-medium text-teal-300 mb-2">Consumo Promedio</h4>
-                    <p className="text-2xl font-bold text-white mb-1">
-                      {REGIONAL_CONSUMPTION_PATTERNS[profile.region as keyof typeof REGIONAL_CONSUMPTION_PATTERNS].averageMonthly}
-                    </p>
-                    <p className="text-xs text-white/60">kWh/mes</p>
-                  </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div className="bg-white/5 rounded-lg p-4">
                     <h4 className="text-sm font-medium text-teal-300 mb-2">Temporada Pico</h4>
                     <p className="text-lg font-semibold text-white capitalize">

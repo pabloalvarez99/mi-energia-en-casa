@@ -3,13 +3,13 @@ import type { Metadata, Viewport } from 'next'
 
 export const metadata: Metadata = {
   title: 'Mi Energía en Casa',
-  description: 'Herramienta independiente para el análisis y optimización del consumo energético residencial en Chile. Herramienta con datos actualizados de tarifas por región.',
+  description: 'Herramienta independiente para el análisis y optimización del consumo energético residencial en Chile, con el valor del kWh de su boleta.',
   keywords: 'energía, consumo eléctrico, Chile, eficiencia energética, ahorro energético, electrodomésticos',
   authors: [{ name: 'Pablo Figueroa Álvarez' }],
   robots: 'index, follow',
   openGraph: {
     title: 'Mi Energía en Casa',
-    description: 'Optimice el consumo energético de su hogar con datos de tarifas de Chile',
+    description: 'Estime el consumo eléctrico de su hogar con el valor del kWh de su boleta',
     type: 'website',
     locale: 'es_CL',
   }
@@ -70,18 +70,17 @@ export default function RootLayout({
                 </h3>
                 <p className="text-white/70 text-xs leading-relaxed">
                   Herramienta independiente para el cálculo y optimización del consumo 
-                  energético residencial, con datos actualizados de tarifas eléctricas 
-                  y factores de emisión por región.
+                  energético residencial. Los resultados son estimaciones.
                 </p>
               </div>
               
               <div>
                 <h4 className="font-semibold mb-3 text-white/90">Funcionalidades</h4>
                 <ul className="space-y-1 text-white/70 text-xs">
-                  <li>• Cálculo preciso de consumo energético</li>
-                  <li>• Análisis de eficiencia por electrodoméstico</li>
+                  <li>• Estimación del consumo eléctrico</li>
+                  <li>• Consumo por electrodoméstico</li>
                   <li>• Estimación de retorno de inversión</li>
-                  <li>• Recomendaciones de ahorro personalizadas</li>
+                  <li>• Consejos de ahorro</li>
                   <li>• Gestión de escenarios de consumo</li>
                 </ul>
               </div>
@@ -89,10 +88,9 @@ export default function RootLayout({
               <div>
                 <h4 className="font-semibold mb-3 text-white/90">Información</h4>
                 <ul className="space-y-1 text-white/70 text-xs">
-                  <li>• Tarifas eléctricas actualizadas 2024</li>
-                  <li>• Factores de emisión CO₂ por región</li>
+                  <li>• Tarifas de referencia antiguas; use la de su boleta</li>
+                  <li>• Emisiones: promedio nacional de 2024</li>
                   <li>• Base de datos de electrodomésticos</li>
-                  <li>• Almacenamiento seguro de datos</li>
                   <li>• Compatibilidad nacional</li>
                 </ul>
               </div>
